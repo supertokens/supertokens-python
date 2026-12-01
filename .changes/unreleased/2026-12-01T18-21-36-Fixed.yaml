@@ -1,0 +1,3 @@
+kind: Fixed
+body: Preserve the user context across Flask middleware hooks within each request.
+time: 2026-12-01T18:21:36.3845234+05:30
