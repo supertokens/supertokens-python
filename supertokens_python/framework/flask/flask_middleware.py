@@ -18,9 +18,23 @@ from typing import TYPE_CHECKING, Optional, Union
 
 from supertokens_python.async_to_sync_wrapper import sync
 from supertokens_python.framework import BaseResponse
+from supertokens_python.framework.flask.flask_request import FlaskRequest
 
 if TYPE_CHECKING:
     from flask import Flask
+
+    from supertokens_python.types.base import UserContext
+
+
+def _request_user_context(request: FlaskRequest) -> UserContext:
+    from supertokens_python.utils import default_user_context
+
+    # The WSGI environment belongs to this request, even if an app context is reused.
+    environ = request.request.environ
+    key = "supertokens.user_context"
+    if key not in environ:
+        environ[key] = default_user_context(request)
+    return environ[key]
 
 
 class Middleware:
@@ -33,10 +47,8 @@ class Middleware:
         app = self.app
         from flask.wrappers import Response
 
-        from supertokens_python.framework.flask.flask_request import FlaskRequest
         from supertokens_python.framework.flask.flask_response import FlaskResponse
         from supertokens_python.supertokens import manage_session_post_response
-        from supertokens_python.utils import default_user_context
 
         # There is an error in the typing provided by flask, so we ignore it
         # for now.
@@ -51,7 +63,7 @@ class Middleware:
 
             request_ = FlaskRequest(request)
             response_ = FlaskResponse(Response())
-            user_context = default_user_context(request_)
+            user_context = _request_user_context(request_)
 
             result: Union[BaseResponse, None] = sync(
                 st.middleware(request_, response_, user_context)
@@ -65,11 +77,15 @@ class Middleware:
 
         @app.after_request
         def _(response: Response):
-            from flask import g
+            from flask import g, request
 
             response_ = FlaskResponse(response)
             if hasattr(g, "supertokens") and g.supertokens is not None:
-                manage_session_post_response(g.supertokens, response_, {})
+                manage_session_post_response(
+                    g.supertokens,
+                    response_,
+                    _request_user_context(FlaskRequest(request)),
+                )
 
             return response_.response
 
@@ -94,14 +110,12 @@ class Middleware:
             from flask.wrappers import Response
 
             from supertokens_python import Supertokens
-            from supertokens_python.framework.flask.flask_request import FlaskRequest
             from supertokens_python.framework.flask.flask_response import FlaskResponse
-            from supertokens_python.utils import default_user_context
 
             st = Supertokens.get_instance()
             response = Response(json.dumps({}), mimetype="application/json", status=200)
             base_request = FlaskRequest(request)
-            user_context = default_user_context(base_request)
+            user_context = _request_user_context(base_request)
 
             result: Optional[BaseResponse] = sync(
                 st.handle_supertokens_error(
