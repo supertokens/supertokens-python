@@ -17,6 +17,11 @@ from typing import Any, Dict, List, Optional
 from supertokens_python.framework.response import BaseResponse
 
 
+def _cookie_name(header: str) -> str:
+    """Return the cookie name a Set-Cookie header sets."""
+    return header.split(";", 1)[0].split("=", 1)[0].strip()
+
+
 class FlaskResponse(BaseResponse):
     from flask.wrappers import Response
 
@@ -45,6 +50,11 @@ class FlaskResponse(BaseResponse):
         httponly: bool = False,
         samesite: str = "lax",
     ):
+        # Flask appends a new Set-Cookie header on every set_cookie call, so a second
+        # call for the same cookie (for example merge_into_access_token_payload
+        # updating sAccessToken) would leave both headers on the response and the
+        # browser would keep whichever it reads first. Replace the older header.
+        self._drop_cookie(key)
         self.response.set_cookie(
             key,
             value=value,
@@ -55,6 +65,15 @@ class FlaskResponse(BaseResponse):
             httponly=httponly,
             samesite=samesite,
         )
+
+    def _drop_cookie(self, key: str):
+        headers = self.response.headers.getlist("Set-Cookie")
+        kept = [header for header in headers if _cookie_name(header) != key]
+        if len(kept) == len(headers):
+            return
+        del self.response.headers["Set-Cookie"]
+        for header in kept:
+            self.response.headers.add("Set-Cookie", header)
 
     def set_header(self, key: str, value: str):
         self.response.headers.set(key, value)
