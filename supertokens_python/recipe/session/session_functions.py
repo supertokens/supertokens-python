@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Any, Dict, List, Optional, Union
 from supertokens_python.recipe.session.interfaces import SessionInformationResult
 from supertokens_python.types import RecipeUserId
 
-from .access_token import get_info_from_access_token
+from .access_token import get_info_from_access_token_async
 from .jwt import ParsedJWTInfo
 
 if TYPE_CHECKING:
@@ -168,7 +168,7 @@ async def get_session(
     access_token_info: Optional[Dict[str, Any]] = None
 
     try:
-        access_token_info = get_info_from_access_token(
+        access_token_info = await get_info_from_access_token_async(
             config,
             parsed_access_token,
             config.anti_csrf_function_or_string == "VIA_TOKEN" and do_anti_csrf_check,

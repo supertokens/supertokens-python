@@ -13,14 +13,17 @@
 # under the License.
 from __future__ import annotations
 
-from typing import Any, Dict, Optional, Union
+from typing import Any, Dict, List, Optional, Union
 
 import jwt
 from jwt.exceptions import DecodeError
 
 from supertokens_python.logger import log_debug_message
 from supertokens_python.recipe.multitenancy.constants import DEFAULT_TENANT_ID
-from supertokens_python.recipe.session.jwks import get_latest_keys
+from supertokens_python.recipe.session.jwks import (
+    get_latest_keys,
+    get_latest_keys_async,
+)
 from supertokens_python.recipe.session.utils import NormalisedSessionConfig
 from supertokens_python.utils import get_timestamp_ms
 
@@ -50,6 +53,32 @@ def get_info_from_access_token(
     jwt_info: ParsedJWTInfo,
     do_anti_csrf_check: bool,
 ):
+    keys = get_latest_keys(config, jwt_info.kid if jwt_info.version >= 3 else None)
+    return _get_info_from_access_token(config, jwt_info, do_anti_csrf_check, keys)
+
+
+async def get_info_from_access_token_async(
+    config: NormalisedSessionConfig,
+    jwt_info: ParsedJWTInfo,
+    do_anti_csrf_check: bool,
+):
+    """`get_info_from_access_token` for the async APIs.
+
+    Signing keys are fetched in a worker thread, so a slow or unreachable core cannot block the
+    caller's event loop while the cache is cold, expired, or missing the token's key id.
+    """
+    keys = await get_latest_keys_async(
+        config, jwt_info.kid if jwt_info.version >= 3 else None
+    )
+    return _get_info_from_access_token(config, jwt_info, do_anti_csrf_check, keys)
+
+
+def _get_info_from_access_token(
+    config: NormalisedSessionConfig,
+    jwt_info: ParsedJWTInfo,
+    do_anti_csrf_check: bool,
+    keys: List[PyJWK],
+):
     try:
         payload: Optional[Dict[str, Any]] = None
         decode_algo = (
@@ -59,7 +88,7 @@ def get_info_from_access_token(
         )
 
         if jwt_info.version >= 3:
-            matching_keys = get_latest_keys(config, jwt_info.kid)
+            matching_keys = keys
             payload = jwt.decode(  # type: ignore
                 jwt_info.raw_token_string,
                 matching_keys[0].key,  # type: ignore
@@ -69,7 +98,7 @@ def get_info_from_access_token(
         else:
             # It won't have kid. So we'll have to try the token against all the keys from all the jwk_clients
             # If any of them work, we'll use that payload
-            for k in get_latest_keys(config):
+            for k in keys:
                 try:
                     payload = jwt.decode(  # type: ignore
                         jwt_info.raw_token_string,
