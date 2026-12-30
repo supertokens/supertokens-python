@@ -12,6 +12,7 @@
 # License for the specific language governing permissions and limitations
 # under the License.
 
+import asyncio
 import threading
 from os import environ
 from typing import List, Optional
@@ -123,6 +124,22 @@ def find_matching_keys_in_cache(kid: Optional[str]) -> Optional[List[PyJWK]]:
             raise Exception("No matching JWKS found")
 
     return None
+
+
+async def get_latest_keys_async(
+    config: NormalisedSessionConfig, kid: Optional[str] = None
+) -> List[PyJWK]:
+    """`get_latest_keys` for the async APIs.
+
+    A cache hit is answered here, without a thread. A fetch from the core runs in a worker thread,
+    because the fetch is synchronous HTTP and would otherwise hold the caller's event loop for the
+    length of the request (issue #653).
+    """
+    matching_keys = find_matching_keys_in_cache(kid)
+    if matching_keys is not None:
+        return matching_keys
+
+    return await asyncio.to_thread(get_latest_keys, config, kid)
 
 
 def get_latest_keys(
