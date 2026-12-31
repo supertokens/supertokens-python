@@ -14,8 +14,9 @@ from supertokens_python.recipe.thirdparty.providers.utils import (
     DEV_OAUTH_CLIENT_IDS,
     DEV_OAUTH_REDIRECT_URL,
     do_get_request,
-    do_post_request,
+    do_token_request,
     get_actual_client_id_from_development_client_id,
+    get_auth_code,
     is_using_oauth_development_client_id,
 )
 
@@ -378,7 +379,7 @@ class GenericProvider(Provider):
         access_token_params: Dict[str, str] = {
             "client_id": self.config.client_id,
             "redirect_uri": redirect_uri_info.redirect_uri_on_provider_dashboard,
-            "code": redirect_uri_info.redirect_uri_query_params["code"],
+            "code": get_auth_code(redirect_uri_info),
             "grant_type": "authorization_code",
         }
         if self.config.client_secret is not None:
@@ -400,8 +401,7 @@ class GenericProvider(Provider):
             access_token_params["redirect_uri"] = DEV_OAUTH_REDIRECT_URL
         # Transformation needed for dev keys END
 
-        _, body = await do_post_request(token_api_url, access_token_params)
-        return body
+        return await do_token_request(token_api_url, access_token_params)
 
     async def get_user_info(
         self, oauth_tokens: Dict[str, Any], user_context: Dict[str, Any]

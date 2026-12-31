@@ -1,0 +1,3 @@
+kind: Changed
+body: 'thirdparty: the sign in up API now responds with a 400 instead of a 500 if the authorisation code is missing (for example, because the user cancelled the sign in), or if the provider rejects it as invalid, expired or already used.'
+time: 2026-12-31T12:01:00.000000+08:00

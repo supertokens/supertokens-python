@@ -19,8 +19,9 @@ from typing import Any, Dict, Optional
 from supertokens_python.recipe.thirdparty.provider import RedirectUriInfo
 from supertokens_python.recipe.thirdparty.providers.utils import (
     DEV_OAUTH_REDIRECT_URL,
-    do_post_request,
+    do_token_request,
     get_actual_client_id_from_development_client_id,
+    get_auth_code,
 )
 
 from ..provider import (
@@ -74,7 +75,7 @@ class TwitterImpl(GenericProvider):
             "client_id": client_id,
             "code_verifier": redirect_uri_info.pkce_code_verifier,
             "redirect_uri": redirect_uri,
-            "code": redirect_uri_info.redirect_uri_query_params["code"],
+            "code": get_auth_code(redirect_uri_info),
         }
 
         twitter_oauth_tokens_params = {
@@ -84,12 +85,11 @@ class TwitterImpl(GenericProvider):
 
         assert self.config.token_endpoint is not None
 
-        _, body = await do_post_request(
+        return await do_token_request(
             self.config.token_endpoint,
             body_params=twitter_oauth_tokens_params,
             headers={"Authorization": f"Basic {auth_token}"},
         )
-        return body
 
 
 def Twitter(input: ProviderInput) -> Provider:  # pylint: disable=redefined-builtin
