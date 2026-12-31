@@ -15,7 +15,13 @@ from typing import Any, Dict
 
 import httpx
 import respx
+from fastapi import FastAPI
 from pytest import mark, raises
+from starlette.testclient import TestClient
+from supertokens_python import init
+from supertokens_python.exceptions import BadInputError
+from supertokens_python.framework.fastapi import get_middleware
+from supertokens_python.recipe import session, thirdparty
 from supertokens_python.recipe.thirdparty.provider import (
     Provider,
     ProviderClientConfig,
@@ -27,6 +33,8 @@ from supertokens_python.recipe.thirdparty.providers.config_utils import (
     find_and_create_provider_instance,
 )
 
+from tests.utils import get_new_core_app_url, get_st_init_args
+
 pytestmark = mark.asyncio
 
 TOKEN_ENDPOINTS = {
@@ -35,21 +43,18 @@ TOKEN_ENDPOINTS = {
 }
 
 
+def get_provider_input(third_party_id: str) -> ProviderInput:
+    return ProviderInput(
+        ProviderConfig(
+            third_party_id=third_party_id,
+            clients=[ProviderClientConfig(client_id="client", client_secret="secret")],
+        )
+    )
+
+
 async def get_provider(third_party_id: str) -> Provider:
     provider = await find_and_create_provider_instance(
-        [
-            ProviderInput(
-                ProviderConfig(
-                    third_party_id=third_party_id,
-                    clients=[
-                        ProviderClientConfig(client_id="client", client_secret="secret")
-                    ],
-                )
-            )
-        ],
-        third_party_id,
-        None,
-        {},
+        [get_provider_input(third_party_id)], third_party_id, None, {}
     )
     assert provider is not None
     return provider
@@ -101,3 +106,79 @@ async def test_code_exchange_raises_the_error_of_the_provider(
             match=f"Received response with status {response.status_code} and body .*invalid_client",
         ):
             await exchange(third_party_id, {"code": "code"})
+
+
+@mark.parametrize("third_party_id", ["github", "twitter"])
+@mark.parametrize(
+    "response",
+    [
+        httpx.Response(400, json={"error": "invalid_grant"}),
+        httpx.Response(200, json={"error": "bad_verification_code"}),
+    ],
+    ids=["oauth-spec", "github"],
+)
+async def test_code_exchange_reports_a_rejected_code_as_bad_input(
+    third_party_id: str, response: httpx.Response
+):
+    with respx.mock() as mocker:
+        mocker.post(TOKEN_ENDPOINTS[third_party_id]).mock(return_value=response)
+
+        with raises(BadInputError, match="invalid, expired or already used"):
+            await exchange(third_party_id, {"code": "used-code"})
+
+
+@mark.parametrize("third_party_id", ["github", "twitter"])
+@mark.parametrize("query_params", [{"error": "access_denied"}, {"code": ""}, None])
+async def test_code_exchange_reports_a_missing_code_as_bad_input(
+    third_party_id: str, query_params: Any
+):
+    # respx fails the test if the provider is called
+    with respx.mock():
+        with raises(BadInputError, match="Please provide the code"):
+            await exchange(third_party_id, query_params)
+
+
+# Sign in up API (needs a core)
+
+
+@mark.parametrize(
+    "error, expected_status",
+    [("bad_verification_code", 400), ("incorrect_client_credentials", 500)],
+)
+async def test_sign_in_up_api_only_blames_the_request_for_a_rejected_code(
+    error: str, expected_status: int
+):
+    init(
+        **get_st_init_args(
+            url=get_new_core_app_url(),
+            recipe_list=[
+                session.init(),
+                thirdparty.init(
+                    sign_in_and_up_feature=thirdparty.SignInAndUpFeature(
+                        providers=[get_provider_input("github")]
+                    )
+                ),
+            ],
+        )
+    )
+    app = FastAPI()
+    app.add_middleware(get_middleware())
+    client = TestClient(app, raise_server_exceptions=False)
+
+    with respx.mock(assert_all_mocked=False) as mocker:
+        mocker.route(host="localhost").pass_through()
+        mocker.post(TOKEN_ENDPOINTS["github"]).mock(
+            return_value=httpx.Response(200, json={"error": error})
+        )
+        res = client.post(
+            "/auth/signinup",
+            json={
+                "thirdPartyId": "github",
+                "redirectURIInfo": {
+                    "redirectURIOnProviderDashboard": "https://example.com/auth/callback/github",
+                    "redirectURIQueryParams": {"code": "code"},
+                },
+            },
+        )
+
+    assert res.status_code == expected_status

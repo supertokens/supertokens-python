@@ -16,6 +16,7 @@ from supertokens_python.recipe.thirdparty.providers.utils import (
     do_get_request,
     do_token_request,
     get_actual_client_id_from_development_client_id,
+    get_auth_code,
     is_using_oauth_development_client_id,
 )
 
@@ -378,7 +379,7 @@ class GenericProvider(Provider):
         access_token_params: Dict[str, str] = {
             "client_id": self.config.client_id,
             "redirect_uri": redirect_uri_info.redirect_uri_on_provider_dashboard,
-            "code": redirect_uri_info.redirect_uri_query_params["code"],
+            "code": get_auth_code(redirect_uri_info),
             "grant_type": "authorization_code",
         }
         if self.config.client_secret is not None:
