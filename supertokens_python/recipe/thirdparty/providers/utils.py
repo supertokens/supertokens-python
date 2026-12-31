@@ -70,6 +70,19 @@ async def do_post_request(
             return res.status_code, {"message": res.text}
 
 
+async def do_token_request(
+    token_endpoint: str,
+    body_params: Dict[str, Any],
+    headers: Optional[Dict[str, str]] = None,
+) -> Dict[str, Any]:
+    """Exchanges an authorisation code with the provider, and raises if the provider refuses it"""
+    status, body = await do_post_request(token_endpoint, body_params, headers)
+    # GitHub reports errors with a 200, so we can't rely on just the status
+    if status >= 400 or "error" in body:
+        raise Exception(f"Received response with status {status} and body {body}")
+    return body
+
+
 async def do_post_request_with_json_body(
     url: str,
     body_params: Dict[str, Any],
